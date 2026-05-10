@@ -115,8 +115,11 @@ function App() {
   const [sidebarOpen, setSidebarOpen] = useState(
     () => loadSetting("sidebarOpen", "true") === "true",
   );
+  const [isAtBottom, setIsAtBottom] = useState(true);
+  const activeMsgIdxRef = useRef(-1);
 
   const chatEndRef = useRef<HTMLDivElement>(null);
+  const chatMessagesRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const abortRef = useRef<AbortController | null>(null);
   const t = T[lang];
@@ -126,6 +129,42 @@ function App() {
     () => currentChat?.messages || [],
     [currentChat?.messages],
   );
+
+  // scroll tracking
+  const handleScroll = useCallback(() => {
+    const el = chatMessagesRef.current;
+    if (!el) return;
+    setIsAtBottom(el.scrollHeight - el.scrollTop - el.clientHeight < 60);
+  }, []);
+
+  const scrollToBottom = useCallback((smooth = true) => {
+    chatEndRef.current?.scrollIntoView({ behavior: smooth ? 'smooth' : 'instant' });
+  }, []);
+
+  const scrollToMessage = useCallback((index: number) => {
+    const container = chatMessagesRef.current;
+    if (!container) return;
+    const rows = container.querySelectorAll('.message-row');
+    const target = rows[index] as HTMLElement | undefined;
+    if (!target) return;
+    const containerRect = container.getBoundingClientRect();
+    const targetRect = target.getBoundingClientRect();
+    const scrollTop = container.scrollTop + targetRect.top - containerRect.top - containerRect.height / 2 + targetRect.height / 2;
+    container.scrollTo({ top: scrollTop, behavior: 'smooth' });
+    activeMsgIdxRef.current = index;
+  }, []);
+
+  const navPrevMessage = useCallback(() => {
+    const cur = activeMsgIdxRef.current;
+    const newIdx = cur <= 0 ? messages.length - 1 : cur - 1;
+    scrollToMessage(newIdx);
+  }, [messages.length, scrollToMessage]);
+
+  const navNextMessage = useCallback(() => {
+    const cur = activeMsgIdxRef.current;
+    const newIdx = cur >= messages.length - 1 ? 0 : cur + 1;
+    scrollToMessage(newIdx);
+  }, [messages.length, scrollToMessage]);
 
   useEffect(() => {
     saveChats(chats);
@@ -147,7 +186,9 @@ function App() {
   }, [theme, fontSize, lang, fontFam]);
 
   useEffect(() => {
-    chatEndRef.current?.scrollIntoView({ behavior: "smooth" });
+    if (isAtBottom) {
+      scrollToBottom(false);
+    }
   }, [messages]);
 
   useEffect(() => {
@@ -376,31 +417,54 @@ function App() {
           </div>
         </header>
 
-        <div className="chat-messages">
-          {error && (
-            <div className="message-row assistant">
-              <div className="message-avatar">⚠️</div>
-              <div className="message-bubble error-bubble">{error}</div>
+        <div className="chat-messages-wrapper">
+          <div className="chat-messages" ref={chatMessagesRef} onScroll={handleScroll}>
+            {error && (
+              <div className="message-row assistant">
+                <div className="message-avatar">⚠️</div>
+                <div className="message-bubble error-bubble">{error}</div>
+              </div>
+            )}
+            {messages.map((m, i) => (
+              <div key={i} className={"message-row " + m.role}>
+                <div className="message-avatar">
+                  {m.role === "user" ? "👤" : "🤖"}
+                </div>
+                <div className="message-bubble">
+                  <MessageContent text={m.content} />
+                </div>
+              </div>
+            ))}
+            {loading && (
+              <div className="message-row assistant">
+                <div className="brain-loading">
+                  <BrainAnimation theme={theme} />
+                </div>
+              </div>
+            )}
+            <div ref={chatEndRef} />
+          </div>
+          {!isAtBottom && (
+            <button className="scroll-bottom-btn" onClick={() => scrollToBottom()}>
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                <polyline points="6 9 12 15 18 9" />
+              </svg>
+            </button>
+          )}
+          {messages.length > 1 && (
+            <div className="msg-nav">
+              <button className="msg-nav-btn" onClick={navPrevMessage} title="Previous message">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                  <polyline points="18 15 12 9 6 15" />
+                </svg>
+              </button>
+              <button className="msg-nav-btn" onClick={navNextMessage} title="Next message">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                  <polyline points="6 9 12 15 18 9" />
+                </svg>
+              </button>
             </div>
           )}
-          {messages.map((m, i) => (
-            <div key={i} className={"message-row " + m.role}>
-              <div className="message-avatar">
-                {m.role === "user" ? "👤" : "🤖"}
-              </div>
-              <div className="message-bubble">
-                <MessageContent text={m.content} />
-              </div>
-            </div>
-          ))}
-          {loading && (
-            <div className="message-row assistant">
-              <div className="brain-loading">
-                <BrainAnimation theme={theme} />
-              </div>
-            </div>
-          )}
-          <div ref={chatEndRef} />
         </div>
 
         <div className="chat-input-area">
