@@ -1,6 +1,8 @@
 /* ===== DS.V4 Styles ===== */
 
 :root {
+    --safe-top: 30px;
+    --safe-bottom: 20px;
     --bg-primary: #0f0f14;
     --bg-secondary: #1a1a24;
     --bg-tertiary: #24243a;
@@ -73,15 +75,19 @@ body {
 .app-container {
     display: flex;
     height: 100vh;
+    height: 100dvh;
     max-width: 100%;
-    margin: 0 auto;
     overflow: hidden;
+    padding-top: var(--safe-top);
+    padding-bottom: var(--safe-bottom);
+    box-sizing: border-box;
 }
 .main-area {
     flex: 1;
     display: flex;
     flex-direction: column;
     min-width: 0;
+    max-width: 100%;
     overflow: hidden;
 }
 
@@ -90,24 +96,59 @@ body {
     display: flex;
     align-items: center;
     justify-content: space-between;
-    padding: 12px 20px;
+    padding: 12px 12px;
     border-bottom: 1px solid var(--border);
     background: var(--bg-secondary);
     flex-shrink: 0;
+    gap: 6px;
+    min-width: 0;
+    overflow: hidden;
 }
 .header-title {
-    font-size: 18px;
+    font-size: 16px;
     font-weight: 700;
     color: var(--text-primary);
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
+    max-width: 100%;
 }
+
+.hamburger-btn {
+    display: none;
+    width: 36px;
+    height: 36px;
+    border: none;
+    border-radius: 8px;
+    background: transparent;
+    color: var(--text-secondary);
+    cursor: pointer;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+    transition: all 0.2s;
+}
+.hamburger-btn:hover {
+    background: var(--bg-tertiary);
+    color: var(--text-primary);
+}
+@media (max-width: 768px) {
+    .hamburger-btn {
+        display: flex;
+    }
+}
+
 .header-left,
 .header-right {
     display: flex;
     align-items: center;
-    gap: 8px;
+    gap: 6px;
+    min-width: 0;
+    flex-shrink: 0;
+}
+.header-left {
+    flex-shrink: 1;
+    overflow: hidden;
 }
 .header-btn {
     padding: 6px 14px;
@@ -152,7 +193,7 @@ body {
     cursor: pointer;
     color: var(--text-muted);
     transition: color 0.2s;
-    position: relative;
+    overflow: hidden;
 }
 .token-counter:hover {
     color: var(--text-primary);
@@ -268,7 +309,7 @@ body {
     flex: 1;
     overflow-y: auto;
     overflow-x: hidden;
-    padding: 20px 50px;
+    padding: 20px 15px;
     display: flex;
     flex-direction: column;
     gap: 16px;
@@ -287,8 +328,9 @@ body {
 
 .message-row {
     display: flex;
-    gap: 10px;
+    gap: 8px;
     max-width: 100%;
+    min-width: 0;
     animation: fadeIn 0.3s ease;
 }
 .message-row.user {
@@ -447,7 +489,7 @@ body {
     border-radius: 50%;
     background: var(--text-muted);
     animation: dotPulse 1.4s infinite ease-in-out both;
-    position: relative;
+    overflow: hidden;
 }
 .dot-pulse::before,
 .dot-pulse::after {
@@ -493,11 +535,13 @@ body {
 
 /* Input */
 .chat-input-area {
-    padding: 16px 20px;
+    padding: 12px 12px;
+    padding-bottom: max(calc(12px + env(safe-area-inset-bottom, 0px)), 32px);
     border-top: 1px solid var(--border);
     background: var(--bg-secondary);
     flex-shrink: 0;
     min-width: 0;
+    max-width: 100%;
 }
 .input-wrapper {
     display: flex;
@@ -583,11 +627,14 @@ body {
 .settings-overlay {
     position: fixed;
     inset: 0;
+    padding-top: var(--safe-top);
+    padding-bottom: var(--safe-bottom);
     background: rgba(0, 0, 0, 0.6);
     z-index: 100;
     display: flex;
     align-items: center;
     justify-content: center;
+    box-sizing: border-box;
 }
 .settings-panel {
     background: var(--bg-secondary);
@@ -813,22 +860,40 @@ body {
 }
 
 /* ===== Sidebar ===== */
+
+.sidebar-backdrop {
+    position: fixed;
+    inset: 0;
+    background: rgba(0, 0, 0, 0.5);
+    z-index: 499;
+}
+
 .sidebar {
+    position: fixed;
+    top: 0;
+    left: 0;
+    bottom: 0;
+    z-index: 500;
     display: flex;
     flex-direction: column;
     background: var(--bg-secondary);
     border-right: 1px solid var(--border);
-    flex-shrink: 0;
-    height: 100vh;
+    width: 300px;
+    max-width: 85vw;
+    height: 100%;
     overflow: hidden;
-    transition: width 0.25s ease;
+    transition: transform 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+    transform: translateX(-100%);
+    padding-top: var(--safe-top);
+    padding-bottom: var(--safe-bottom);
+    box-sizing: border-box;
 }
 .sidebar-open {
-    width: 300px;
+    transform: translateX(0);
+    box-shadow: 0 0 60px rgba(0,0,0,0.5);
 }
-.sidebar-collapsed {
-    width: 48px;
-    align-items: center;
+.sidebar-closed {
+    transform: translateX(-100%);
 }
 .sidebar-header {
     display: flex;
@@ -1020,6 +1085,7 @@ body {
 .context-menu {
     position: fixed;
     z-index: 200;
+    max-height: calc(100vh - var(--safe-top) - var(--safe-bottom));
     background: var(--bg-secondary);
     border: 1px solid var(--border);
     border-radius: 12px;
@@ -1057,11 +1123,14 @@ body {
 .delete-overlay {
     position: fixed;
     inset: 0;
+    padding-top: var(--safe-top);
+    padding-bottom: var(--safe-bottom);
     background: rgba(0, 0, 0, 0.6);
     z-index: 300;
     display: flex;
     align-items: center;
     justify-content: center;
+    box-sizing: border-box;
 }
 .delete-dialog {
     background: var(--bg-secondary);

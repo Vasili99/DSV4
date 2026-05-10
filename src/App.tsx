@@ -140,7 +140,10 @@ function App() {
   }, []);
 
   const scrollToBottom = useCallback((smooth = true) => {
-    chatEndRef.current?.scrollIntoView({ behavior: smooth ? 'smooth' : 'instant' });
+    const el = chatMessagesRef.current;
+    if (el) {
+      el.scrollTo({ top: el.scrollHeight, behavior: smooth ? 'smooth' : 'instant' });
+    }
   }, []);
 
   const scrollToMessage = useCallback((index: number) => {
@@ -151,8 +154,8 @@ function App() {
     if (!target) return;
     const containerRect = container.getBoundingClientRect();
     const targetRect = target.getBoundingClientRect();
-    const scrollTop = container.scrollTop + targetRect.top - containerRect.top - containerRect.height / 2 + targetRect.height / 2;
-    container.scrollTo({ top: scrollTop, behavior: 'smooth' });
+    const top = container.scrollTop + targetRect.top - containerRect.top - containerRect.height / 2 + targetRect.height / 2;
+    container.scrollTo({ top, behavior: 'smooth' });
     activeMsgIdxRef.current = index;
   }, []);
 
@@ -192,6 +195,18 @@ function App() {
       scrollToBottom(false);
     }
   }, [messages]);
+
+  // Prevent browser from scrolling header away when keyboard opens
+  useEffect(() => {
+    const onFocus = () => {
+      // Keep scroll at 0 so header stays visible
+      document.documentElement.scrollTop = 0;
+      document.body.scrollTop = 0;
+    };
+    const el = inputRef.current;
+    el?.addEventListener('focus', onFocus);
+    return () => el?.removeEventListener('focus', onFocus);
+  }, []);
 
   useEffect(() => {
     const el = inputRef.current;
@@ -381,13 +396,17 @@ function App() {
 
   return (
     <div className="app-container">
+      {/* Mobile backdrop */}
+      {sidebarOpen && (
+        <div className="sidebar-backdrop" onClick={() => setSidebarOpen(false)} />
+      )}
       <Sidebar
         chats={chats}
         currentChatId={currentChatId}
         sidebarOpen={sidebarOpen}
         onToggleSidebar={() => setSidebarOpen((p) => !p)}
         onNewChat={handleNewChat}
-        onSelectChat={handleSelectChat}
+        onSelectChat={(id) => { handleSelectChat(id); if (window.innerWidth <= 768) setSidebarOpen(false); }}
         onRenameChat={handleRenameChat}
         onDeleteChat={handleDeleteChat}
         onToggleFavorite={handleToggleFavorite}
@@ -397,6 +416,13 @@ function App() {
       <div className="main-area">
         <header className="chat-header">
           <div className="header-left">
+            <button className="hamburger-btn" onClick={() => setSidebarOpen((p) => !p)}>
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                <line x1="3" y1="6" x2="21" y2="6" />
+                <line x1="3" y1="12" x2="21" y2="12" />
+                <line x1="3" y1="18" x2="21" y2="18" />
+              </svg>
+            </button>
             <h1 className="header-title">{t.title}</h1>
           </div>
           <div className="header-right">
