@@ -13,6 +13,7 @@ export default function BrainAnimation({ theme }: { theme: "dark" | "light" }) {
     const strokeColor = isDark ? "rgba(255,255,255,0.8)" : "rgba(0,0,0,0.8)";
     const glowColor = isDark ? "#ffffff" : "#000000";
     const fillColor = isDark ? "#fff" : "#000";
+    const electronColor = "#131313fa"; // жёлтый цвет для движущихся точек
 
     const W = 800,
       H = 600;
@@ -237,9 +238,10 @@ export default function BrainAnimation({ theme }: { theme: "dark" | "light" }) {
         cx!.fill();
       });
       updateElectrons();
-      cx!.fillStyle = fillColor;
+      // Рисуем бегающие точки жёлтым цветом
+      cx!.fillStyle = electronColor;
       cx!.shadowBlur = 15;
-      cx!.shadowColor = glowColor;
+      cx!.shadowColor = electronColor;
       electrons.forEach((e) => {
         cx!.beginPath();
         cx!.arc(e.x, e.y, 2.5, 0, Math.PI * 2);

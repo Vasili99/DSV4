@@ -2,6 +2,7 @@ import { useState, useRef, useEffect, useCallback, useMemo } from "react";
 import "./App.css";
 import BrainAnimation from "./BrainAnimation";
 import Sidebar from "./Sidebar";
+import MessageContent from "./MessageContent";
 
 const SUPABASE_FN =
   "https://ouhjeqgveakbtslhsfnd.supabase.co/functions/v1/deepseek-proxy";
@@ -388,7 +389,7 @@ function App() {
                 {m.role === "user" ? "👤" : "🤖"}
               </div>
               <div className="message-bubble">
-                <div className="message-content">{m.content}</div>
+                <MessageContent text={m.content} />
               </div>
             </div>
           ))}

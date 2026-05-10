@@ -2,9 +2,12 @@ import { useRef, useState, useCallback } from "react";
 import hljs from "highlight.js";
 import "highlight.js/styles/vs2015.css";
 
-
 function renderContent(text: string) {
-  const parts: Array<{ type: "text" | "code"; content: string; lang?: string }> = [];
+  const parts: Array<{
+    type: "text" | "code";
+    content: string;
+    lang?: string;
+  }> = [];
   const regex = /```(\w*)\n([\s\S]*?)```/g;
   let last = 0;
   let match: RegExpExecArray | null;
@@ -33,9 +36,48 @@ export default function MessageContent({ text }: { text: string }) {
         if (p.type === "code") {
           return <CodeBlock key={i} code={p.content} lang={p.lang} />;
         }
-        return <span key={i} style={{ whiteSpace: "pre-wrap" }}>{p.content}</span>;
+        return (
+          <span key={i} style={{ whiteSpace: "pre-wrap" }}>
+            {p.content}
+          </span>
+        );
       })}
     </div>
+  );
+}
+
+function CopyIcon() {
+  return (
+    <svg
+      width="14"
+      height="14"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+    >
+      <rect x="9" y="9" width="13" height="13" rx="2" ry="2" />
+      <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" />
+    </svg>
+  );
+}
+
+function CheckIcon() {
+  return (
+    <svg
+      width="14"
+      height="14"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2.5"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+    >
+      <polyline points="20 6 9 17 4 12" />
+    </svg>
   );
 }
 
@@ -54,13 +96,30 @@ function CodeBlock({ code, lang }: { code: string; lang?: string }) {
     });
   }, [code]);
 
+  const copyBtn = (
+    <button className="code-copy-btn" onClick={handleCopy}>
+      {copied ? (
+        <>
+          <CheckIcon /> Copied
+        </>
+      ) : (
+        <>
+          <CopyIcon /> Copy
+        </>
+      )}
+    </button>
+  );
+
   return (
     <div className="code-block">
       <div className="code-header">
         <span className="code-lang">{lang || "auto"}</span>
-        <button className="code-copy" onClick={handleCopy}>{copied ? "✓ Copied" : "📋 Copy"}</button>
+        {copyBtn}
       </div>
-      <pre className="code-pre"><code ref={codeRef} dangerouslySetInnerHTML={{ __html: highlighted }} /></pre>
+      <pre className="code-pre">
+        <code ref={codeRef} dangerouslySetInnerHTML={{ __html: highlighted }} />
+      </pre>
+      <div className="code-footer">{copyBtn}</div>
     </div>
   );
 }
