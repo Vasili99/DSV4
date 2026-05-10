@@ -1,6 +1,6 @@
 import { useState, useRef, useEffect, useCallback } from "react";
-import { invoke } from "@tauri-apps/api/core";
 import "./App.css";
+import BrainAnimation from "./BrainAnimation";
 
 const SUPABASE_FN =
   "https://ouhjeqgveakbtslhsfnd.supabase.co/functions/v1/deepseek-proxy";
@@ -13,7 +13,7 @@ const T: Record<Lang, Record<string, string>> = {
     title: "DS.V4",
     newChat: "+ Новый",
     placeholder: "Напишите сообщение...",
-    hint: "DS.V4 • Ctrl+V вставить скриншот",
+    hint: "DS.V4 • DeepSeek API",
     settings: "Настройки",
     theme: "Тема",
     themeDark: "🌙 Тёмная",
@@ -27,7 +27,7 @@ const T: Record<Lang, Record<string, string>> = {
     title: "DS.V4",
     newChat: "+ New",
     placeholder: "Message DS.V4...",
-    hint: "DS.V4 • Ctrl+V to paste screenshot",
+    hint: "DS.V4 • DeepSeek API",
     settings: "Settings",
     theme: "Theme",
     themeDark: "🌙 Dark",
@@ -42,13 +42,12 @@ const T: Record<Lang, Record<string, string>> = {
 interface Message {
   role: "user" | "assistant";
   content: string;
-  images?: string[];
 }
 
 function loadSetting<T>(key: string, fallback: T): T {
   try {
     const v = localStorage.getItem("dsv4_" + key);
-    return v !== null ? JSON.parse(v) : fallback;
+    return v ? JSON.parse(v) : fallback;
   } catch {
     return fallback;
   }
@@ -57,37 +56,21 @@ function saveSetting(key: string, value: unknown) {
   localStorage.setItem("dsv4_" + key, JSON.stringify(value));
 }
 
-function blobToBase64(blob: Blob): Promise<string> {
-  return new Promise((r) => {
-    const fr = new FileReader();
-    fr.onloadend = () => r(fr.result as string);
-    fr.readAsDataURL(blob);
-  });
-}
-
 function App() {
   const [messages, setMessages] = useState<Message[]>([]);
   const [input, setInput] = useState("");
   const [loading, setLoading] = useState(false);
-  const [streaming, setStreaming] = useState("");
   const [error, setError] = useState<string | null>(null);
-  const [useDirectFetch, setUseDirectFetch] = useState(false);
   const [model, setModel] = useState<"deepseek-v4-pro" | "deepseek-v4-flash">(
     "deepseek-v4-pro",
   );
   const [theme, setTheme] = useState<Theme>(() => loadSetting("theme", "dark"));
   const [lang, setLang] = useState<Lang>(() => loadSetting("lang", "ru"));
-  const [fontSize, setFontSize] = useState<number>(() =>
-    loadSetting("fontSize", 15),
-  );
+  const [fontSize, setFontSize] = useState(() => loadSetting("fontSize", 15));
   const [showSettings, setShowSettings] = useState(false);
-  const [pastedImages, setPastedImages] = useState<string[]>([]);
 
   const chatEndRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
-  const fileInputRef = useRef<HTMLInputElement>(null);
-  const unlistenRef = useRef<(() => void) | null>(null);
-  const streamContentRef = useRef<string>("");
   const abortRef = useRef<AbortController | null>(null);
   const t = T[lang];
 
@@ -101,151 +84,59 @@ function App() {
 
   useEffect(() => {
     chatEndRef.current?.scrollIntoView({ behavior: "smooth" });
-  }, [messages, streaming]);
+  }, [messages]);
 
   useEffect(() => {
     const el = inputRef.current;
     if (!el) return;
     el.style.height = "auto";
-    const lh = parseFloat(getComputedStyle(el).lineHeight) || 24;
-    el.style.height = Math.min(el.scrollHeight, lh * 4) + "px";
+    el.style.height =
+      Math.min(
+        el.scrollHeight,
+        (parseFloat(getComputedStyle(el).lineHeight) || 24) * 4,
+      ) + "px";
   }, [input]);
 
   useEffect(
     () => () => {
-      if (unlistenRef.current) unlistenRef.current();
-      if (abortRef.current) abortRef.current.abort();
-    },
-    [],
-  );
-
-  const handlePaste = useCallback(async (e: React.ClipboardEvent) => {
-    const items = e.clipboardData?.items;
-    if (!items) return;
-    for (let i = 0; i < items.length; i++) {
-      if (items[i].type.startsWith("image/")) {
-        e.preventDefault();
-        const blob = items[i].getAsFile();
-        if (blob) {
-          const b64 = await blobToBase64(blob);
-          setPastedImages((p) => [...p, b64]);
-        }
-        return;
-      }
-    }
-  }, []);
-
-  const handleFilePick = useCallback(
-    async (e: React.ChangeEvent<HTMLInputElement>) => {
-      const files = e.target.files;
-      if (!files) return;
-      for (let i = 0; i < files.length; i++) {
-        const b64 = await blobToBase64(files[i]);
-        setPastedImages((p) => [...p, b64]);
-      }
-      if (fileInputRef.current) fileInputRef.current.value = "";
-    },
-    [],
-  );
-
-  const removeImage = (idx: number) =>
-    setPastedImages((p) => p.filter((_, i) => i !== idx));
-
-  const handleStop = useCallback(() => {
-    if (abortRef.current) abortRef.current.abort();
-    if (unlistenRef.current) {
-      unlistenRef.current();
-      unlistenRef.current = null;
-    }
-    setLoading(false);
-    setStreaming("");
-  }, []);
-
-
-
-  const callSupabase = useCallback(
-    async (
-      msgs: { role: string; content: string }[],
-      stream: boolean,
-      mdl: string,
-    ) => {
-      const ctrl = new AbortController();
-      abortRef.current = ctrl;
-      try {
-        const res = await fetch(SUPABASE_FN, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ model: mdl, messages: msgs, stream }),
-          signal: ctrl.signal,
-        });
-        if (!res.ok) {
-          const t = await res.text();
-          throw new Error(t);
-        }
-        const d = await res.json();
-        setMessages((p) => [
-          ...p,
-          {
-            role: "assistant",
-            content: d.choices?.[0]?.message?.content || "",
-          },
-        ]);
-      } catch (e: any) {
-        if (e.name !== "AbortError") setError(e.message || String(e));
-      }
-      setLoading(false);
+      abortRef.current?.abort();
     },
     [],
   );
 
   const handleSend = useCallback(async () => {
-    const hasText = input.trim().length > 0,
-      hasImgs = pastedImages.length > 0;
-    if ((!hasText && !hasImgs) || loading) return;
-
-    let txt = input.trim();
-    if (hasImgs) {
-      const imgs = pastedImages.map((img) => "[image:" + img + "]").join("");
-      txt = txt ? txt + " " + imgs : imgs;
-    }
-    const um: Message = {
-      role: "user",
-      content: txt,
-      images: hasImgs ? [...pastedImages] : undefined,
-    };
+    if (!input.trim() || loading) return;
+    const um: Message = { role: "user", content: input.trim() };
     const nm = [...messages, um];
     setMessages(nm);
     setInput("");
     setLoading(true);
-    setStreaming("");
     setError(null);
-    setPastedImages([]);
-    streamContentRef.current = "";
 
-    const apiMsgs = nm.map((m) => ({ role: m.role, content: m.content }));
-
-    if (!useDirectFetch) {
-      const p = { request: { messages: apiMsgs, model } };
-      try {
-        const r = await invoke<string>("chat_completion", p);
-        setMessages((p) => [...p, { role: "assistant", content: r }]);
-        setLoading(false);
-        return;
-      } catch (e) {
-        console.error("Tauri failed:", e);
-        setUseDirectFetch(true);
-      }
+    try {
+      const ctrl = new AbortController();
+      abortRef.current = ctrl;
+      const res = await fetch(SUPABASE_FN, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          model,
+          messages: nm.map((m) => ({ role: m.role, content: m.content })),
+          stream: false,
+        }),
+        signal: ctrl.signal,
+      });
+      if (!res.ok) throw new Error(await res.text());
+      const d = await res.json();
+      setMessages((p) => [
+        ...p,
+        { role: "assistant", content: d.choices?.[0]?.message?.content || "" },
+      ]);
+    } catch (e: any) {
+      if (e.name !== "AbortError") setError(e.message || String(e));
     }
-    await callSupabase(apiMsgs, false, model);
-  }, [
-    input,
-    loading,
-    messages,
-    pastedImages,
-    useDirectFetch,
-    model,
-    callSupabase,
-  ]);
+    setLoading(false);
+  }, [input, loading, messages, model]);
 
   const handleKeyDown = useCallback(
     (e: React.KeyboardEvent) => {
@@ -258,13 +149,15 @@ function App() {
   );
 
   const handleNewChat = useCallback(() => {
-    if (abortRef.current) abortRef.current.abort();
+    abortRef.current?.abort();
     setMessages([]);
-    setStreaming("");
     setError(null);
     setLoading(false);
-    setPastedImages([]);
-    streamContentRef.current = "";
+  }, []);
+
+  const handleStop = useCallback(() => {
+    abortRef.current?.abort();
+    setLoading(false);
   }, []);
 
   return (
@@ -291,14 +184,9 @@ function App() {
           >
             {model === "deepseek-v4-pro" ? "🧠 Pro" : "⚡ Flash"}
           </button>
-          <button
-            className="header-btn"
-            onClick={() => setShowSettings(true)}
-            title={t.settings}
-          >
+          <button className="header-btn" onClick={() => setShowSettings(true)}>
             ⚙️
           </button>
-          {useDirectFetch && <span className="api-badge">☁️ Supabase</span>}
         </div>
       </header>
 
@@ -306,9 +194,7 @@ function App() {
         {error && (
           <div className="message-row assistant">
             <div className="message-avatar">⚠️</div>
-            <div className="message-bubble error-bubble">
-              <div className="message-content">{error}</div>
-            </div>
+            <div className="message-bubble error-bubble">{error}</div>
           </div>
         )}
         {messages.map((m, i) => (
@@ -317,38 +203,14 @@ function App() {
               {m.role === "user" ? "👤" : "🤖"}
             </div>
             <div className="message-bubble">
-              {m.images && m.images.length > 0 && (
-                <div className="msg-images">
-                  {m.images.map((img, j) => (
-                    <img key={j} src={img} alt="" className="msg-img" />
-                  ))}
-                </div>
-              )}
-              {m.content && <div className="message-content">{m.content}</div>}
+              <div className="message-content">{m.content}</div>
             </div>
           </div>
         ))}
-        {loading && streaming && (
-          <div className="message-row assistant">
-            <div className="message-avatar">🤖</div>
-            <div className="message-bubble">
-              <div className="message-content">{streaming}</div>
-              <span className="cursor-blink">▌</span>
-            </div>
-          </div>
-        )}
-        {loading && !streaming && (
+        {loading && (
           <div className="message-row assistant">
             <div className="brain-loading">
-              <canvas
-                id="brainCanvas"
-                style={{
-                  width: 200,
-                  height: 150,
-                  display: "block",
-                  margin: "0 auto",
-                }}
-              />
+              <BrainAnimation />
             </div>
           </div>
         )}
@@ -356,19 +218,7 @@ function App() {
       </div>
 
       <div className="chat-input-area">
-        {pastedImages.length > 0 && (
-          <div className="img-previews">
-            {pastedImages.map((img, i) => (
-              <div key={i} className="img-preview-wrap">
-                <img src={img} alt="" className="img-preview" />
-                <button className="img-remove" onClick={() => removeImage(i)}>
-                  ✕
-                </button>
-              </div>
-            ))}
-          </div>
-        )}
-        <div className="input-wrapper" onPaste={handlePaste}>
+        <div className="input-wrapper">
           <textarea
             ref={inputRef}
             value={input}
@@ -380,23 +230,8 @@ function App() {
             disabled={loading}
             autoFocus
           />
-          <input
-            type="file"
-            ref={fileInputRef}
-            onChange={handleFilePick}
-            accept="image/*"
-            multiple
-            style={{ display: "none" }}
-          />
-          <button
-            className="header-btn attach-btn"
-            onClick={() => fileInputRef.current?.click()}
-            title="Прикрепить"
-          >
-            📎
-          </button>
           {loading ? (
-            <button onClick={handleStop} className="stop-btn" title={t.stop}>
+            <button onClick={handleStop} className="stop-btn">
               <svg
                 width="16"
                 height="16"
@@ -409,7 +244,7 @@ function App() {
           ) : (
             <button
               onClick={handleSend}
-              disabled={!input.trim() && pastedImages.length === 0}
+              disabled={!input.trim()}
               className="send-btn"
             >
               <svg
