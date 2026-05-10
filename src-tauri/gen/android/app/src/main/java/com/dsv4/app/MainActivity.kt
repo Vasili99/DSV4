@@ -1,4 +1,4 @@
-package com.deepseek.v4pro
+package com.dsv4.app
 
 import android.os.Bundle
 import androidx.activity.enableEdgeToEdge

@@ -3,6 +3,7 @@ import "./App.css";
 import BrainAnimation from "./BrainAnimation";
 import Sidebar from "./Sidebar";
 import MessageContent from "./MessageContent";
+import TokenCounter, { saveTokens, estimateUsage } from "./TokenCounter";
 
 const SUPABASE_FN =
   "https://ouhjeqgveakbtslhsfnd.supabase.co/functions/v1/deepseek-proxy";
@@ -342,6 +343,10 @@ function App() {
         content: d.choices?.[0]?.message?.content || "",
       };
 
+      // estimate and save tokens
+      const inputText = msgsForApi!.map(m => m.content).join(' ');
+      saveTokens(estimateUsage(inputText, am.content));
+
       setChats((prev) => {
         const idx = prev.findIndex((c) => c.id === chatId);
         if (idx === -1) return prev;
@@ -395,16 +400,7 @@ function App() {
             <h1 className="header-title">{t.title}</h1>
           </div>
           <div className="header-right">
-            <button
-              className={"search-toggle" + (searchEnabled ? " active" : "")}
-              onClick={() => setSearchEnabled((p) => !p)}
-              title="Search internet"
-            >
-              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                <circle cx="11" cy="11" r="8" />
-                <line x1="21" y1="21" x2="16.65" y2="16.65" />
-              </svg>
-            </button>
+            <TokenCounter compact />
             <button
               className={
                 "model-toggle " +

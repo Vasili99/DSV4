@@ -145,6 +145,66 @@ body {
     color: var(--accent);
     border-color: var(--accent);
 }
+.token-counter {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    cursor: pointer;
+    color: var(--text-muted);
+    transition: color 0.2s;
+    position: relative;
+}
+.token-counter:hover {
+    color: var(--text-primary);
+}
+.token-counter svg {
+    flex-shrink: 0;
+}
+.token-info {
+    display: flex;
+    flex-direction: column;
+    gap: 0;
+    line-height: 1.1;
+}
+.token-month {
+    font-size: 10px;
+    color: var(--text-muted);
+    text-transform: uppercase;
+}
+.token-value {
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--text-secondary);
+}
+.token-select {
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    background: var(--bg-input);
+    color: var(--text-primary);
+    font-size: 12px;
+    font-weight: 500;
+    cursor: pointer;
+    outline: none;
+    font-family: inherit;
+    padding: 4px 8px;
+    min-width: 90px;
+    appearance: auto;
+    -webkit-appearance: auto;
+}
+.token-select:hover {
+    border-color: var(--accent);
+}
+.token-select:focus {
+    border-color: var(--accent);
+}
+.token-select option {
+    font-size: 13px;
+    color: var(--text-primary);
+    background: var(--bg-secondary);
+    padding: 6px;
+}
+
+
 .search-toggle {
     width: 34px;
     height: 34px;
