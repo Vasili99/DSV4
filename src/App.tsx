@@ -1,6 +1,7 @@
-import { useState, useRef, useEffect, useCallback } from "react";
+import { useState, useRef, useEffect, useCallback, useMemo } from "react";
 import "./App.css";
 import BrainAnimation from "./BrainAnimation";
+import Sidebar from "./Sidebar";
 
 const SUPABASE_FN =
   "https://ouhjeqgveakbtslhsfnd.supabase.co/functions/v1/deepseek-proxy";
@@ -8,6 +9,20 @@ const SUPABASE_FN =
 type Theme = "dark" | "light";
 type Lang = "ru" | "en";
 type FontFam = "system" | "georgia" | "courier" | "comic";
+
+export interface Message {
+  role: "user" | "assistant";
+  content: string;
+}
+
+export interface ChatSession {
+  id: string;
+  title: string;
+  messages: Message[];
+  createdAt: number;
+  updatedAt: number;
+  isFavorite: boolean;
+}
 
 const FONTS: Record<FontFam, string> = {
   system: "-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif",
@@ -49,9 +64,8 @@ const T: Record<Lang, Record<string, string>> = {
   },
 };
 
-interface Message {
-  role: "user" | "assistant";
-  content: string;
+function genId(): string {
+  return Date.now().toString(36) + Math.random().toString(36).slice(2, 10);
 }
 
 function loadSetting<T>(key: string, fallback: T): T {
@@ -66,8 +80,24 @@ function saveSetting(key: string, value: unknown) {
   localStorage.setItem("dsv4_" + key, JSON.stringify(value));
 }
 
+function loadChats(): ChatSession[] {
+  try {
+    const raw = localStorage.getItem("dsv4_chats");
+    return raw ? JSON.parse(raw) : [];
+  } catch {
+    return [];
+  }
+}
+function saveChats(chats: ChatSession[]) {
+  localStorage.setItem("dsv4_chats", JSON.stringify(chats));
+}
+
 function App() {
-  const [messages, setMessages] = useState<Message[]>([]);
+  const [chats, setChats] = useState<ChatSession[]>(() => loadChats());
+  const [currentChatId, setCurrentChatId] = useState<string | null>(() => {
+    const id = loadSetting("currentChatId", "");
+    return id || null;
+  });
   const [input, setInput] = useState("");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -81,11 +111,29 @@ function App() {
     loadSetting("fontFam", "system"),
   );
   const [showSettings, setShowSettings] = useState(false);
+  const [sidebarOpen, setSidebarOpen] = useState(
+    () => loadSetting("sidebarOpen", "true") === "true",
+  );
 
   const chatEndRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const abortRef = useRef<AbortController | null>(null);
   const t = T[lang];
+
+  const currentChat = chats.find((c) => c.id === currentChatId) || null;
+  const messages = useMemo(
+    () => currentChat?.messages || [],
+    [currentChat?.messages],
+  );
+
+  useEffect(() => {
+    saveChats(chats);
+  }, [chats]);
+
+  useEffect(() => {
+    saveSetting("currentChatId", currentChatId || "");
+    saveSetting("sidebarOpen", sidebarOpen);
+  }, [currentChatId, sidebarOpen]);
 
   useEffect(() => {
     document.documentElement.setAttribute("data-theme", theme);
@@ -119,38 +167,153 @@ function App() {
     [],
   );
 
+  // create a new chat
+  const handleNewChat = useCallback(() => {
+    abortRef.current?.abort();
+    const now = Date.now();
+    const newChat: ChatSession = {
+      id: genId(),
+      title: "",
+      messages: [],
+      createdAt: now,
+      updatedAt: now,
+      isFavorite: false,
+    };
+    setChats((prev) => [newChat, ...prev]);
+    setCurrentChatId(newChat.id);
+    setError(null);
+    setLoading(false);
+  }, []);
+
+  // select chat
+  const handleSelectChat = useCallback((id: string) => {
+    setCurrentChatId(id);
+    setError(null);
+  }, []);
+
+  // rename chat
+  const handleRenameChat = useCallback((id: string, title: string) => {
+    setChats((prev) =>
+      prev.map((c) =>
+        c.id === id ? { ...c, title, updatedAt: Date.now() } : c,
+      ),
+    );
+  }, []);
+
+  // delete chat
+  const handleDeleteChat = useCallback(
+    (id: string) => {
+      setChats((prev) => prev.filter((c) => c.id !== id));
+      if (currentChatId === id) {
+        const remaining = chats.filter((c) => c.id !== id);
+        setCurrentChatId(remaining.length > 0 ? remaining[0].id : null);
+      }
+    },
+    [chats, currentChatId],
+  );
+
+  // toggle favorite
+  const handleToggleFavorite = useCallback((id: string) => {
+    setChats((prev) =>
+      prev.map((c) =>
+        c.id === id
+          ? { ...c, isFavorite: !c.isFavorite, updatedAt: Date.now() }
+          : c,
+      ),
+    );
+  }, []);
+
+  // send message
   const handleSend = useCallback(async () => {
     if (!input.trim() || loading) return;
+
+    // ensure a chat exists
+    let chatId = currentChatId;
+    if (!chatId) {
+      const now = Date.now();
+      const newChat: ChatSession = {
+        id: genId(),
+        title: "",
+        messages: [],
+        createdAt: now,
+        updatedAt: now,
+        isFavorite: false,
+      };
+      chatId = newChat.id;
+      setChats((prev) => [newChat, ...prev]);
+      setCurrentChatId(chatId);
+    }
+
     const um: Message = { role: "user", content: input.trim() };
-    const nm = [...messages, um];
-    setMessages(nm);
+
+    // get the latest chat messages
+    setChats((prev) => {
+      const idx = prev.findIndex((c) => c.id === chatId);
+      if (idx === -1) return prev;
+      const updated = [...prev];
+      const chat = { ...updated[idx] };
+      chat.messages = [...chat.messages, um];
+      // auto-title from first user message
+      if (!chat.title) {
+        chat.title = um.content.slice(0, 80);
+      }
+      chat.updatedAt = Date.now();
+      updated[idx] = chat;
+      return updated;
+    });
+
     setInput("");
     setLoading(true);
     setError(null);
+
     try {
       const ctrl = new AbortController();
       abortRef.current = ctrl;
+
+      // build full message list for API
+      let msgsForApi: Message[];
+      setChats((prev) => {
+        const idx = prev.findIndex((c) => c.id === chatId);
+        msgsForApi = idx >= 0 ? [...prev[idx].messages] : [um];
+        return prev;
+      });
+
+      // wait for state
+      await new Promise((r) => setTimeout(r, 0));
+
       const res = await fetch(SUPABASE_FN, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           model,
-          messages: nm.map((m) => ({ role: m.role, content: m.content })),
+          messages: msgsForApi!,
           stream: false,
         }),
         signal: ctrl.signal,
       });
       if (!res.ok) throw new Error(await res.text());
       const d = await res.json();
-      setMessages((p) => [
-        ...p,
-        { role: "assistant", content: d.choices?.[0]?.message?.content || "" },
-      ]);
-    } catch (e: any) {
-      if (e.name !== "AbortError") setError(e.message || String(e));
+      const am: Message = {
+        role: "assistant",
+        content: d.choices?.[0]?.message?.content || "",
+      };
+
+      setChats((prev) => {
+        const idx = prev.findIndex((c) => c.id === chatId);
+        if (idx === -1) return prev;
+        const updated = [...prev];
+        const chat = { ...updated[idx] };
+        chat.messages = [...chat.messages, am];
+        chat.updatedAt = Date.now();
+        updated[idx] = chat;
+        return updated;
+      });
+    } catch (e: unknown) {
+      const err = e as Error;
+      if (err.name !== "AbortError") setError(err.message || String(err));
     }
     setLoading(false);
-  }, [input, loading, messages, model]);
+  }, [input, loading, model, currentChatId]);
 
   const handleKeyDown = useCallback(
     (e: React.KeyboardEvent) => {
@@ -162,12 +325,6 @@ function App() {
     [handleSend],
   );
 
-  const handleNewChat = useCallback(() => {
-    abortRef.current?.abort();
-    setMessages([]);
-    setError(null);
-    setLoading(false);
-  }, []);
   const handleStop = useCallback(() => {
     abortRef.current?.abort();
     setLoading(false);
@@ -175,187 +332,206 @@ function App() {
 
   return (
     <div className="app-container">
-      <header className="chat-header">
-        <div className="header-left">
-          <h1 className="header-title">{t.title}</h1>
-        </div>
-        <div className="header-right">
-          <button className="header-btn" onClick={handleNewChat}>
-            {t.newChat}
-          </button>
-          <button
-            className={
-              "model-toggle " + (model === "deepseek-v4-pro" ? "pro" : "flash")
-            }
-            onClick={() =>
-              setModel((p) =>
-                p === "deepseek-v4-pro"
-                  ? "deepseek-v4-flash"
-                  : "deepseek-v4-pro",
-              )
-            }
-          >
-            {model === "deepseek-v4-pro" ? "🧠 Pro" : "⚡ Flash"}
-          </button>
-          <button className="header-btn" onClick={() => setShowSettings(true)}>
-            ⚙️
-          </button>
-        </div>
-      </header>
+      <Sidebar
+        chats={chats}
+        currentChatId={currentChatId}
+        sidebarOpen={sidebarOpen}
+        onToggleSidebar={() => setSidebarOpen((p) => !p)}
+        onNewChat={handleNewChat}
+        onSelectChat={handleSelectChat}
+        onRenameChat={handleRenameChat}
+        onDeleteChat={handleDeleteChat}
+        onToggleFavorite={handleToggleFavorite}
+        lang={lang}
+      />
 
-      <div className="chat-messages">
-        {error && (
-          <div className="message-row assistant">
-            <div className="message-avatar">⚠️</div>
-            <div className="message-bubble error-bubble">{error}</div>
+      <div className="main-area">
+        <header className="chat-header">
+          <div className="header-left">
+            <h1 className="header-title">{t.title}</h1>
           </div>
-        )}
-        {messages.map((m, i) => (
-          <div key={i} className={"message-row " + m.role}>
-            <div className="message-avatar">
-              {m.role === "user" ? "👤" : "🤖"}
-            </div>
-            <div className="message-bubble">
-              <div className="message-content">{m.content}</div>
-            </div>
-          </div>
-        ))}
-        {loading && (
-          <div className="message-row assistant">
-            <div className="brain-loading">
-              <BrainAnimation theme={theme} />
-            </div>
-          </div>
-        )}
-        <div ref={chatEndRef} />
-      </div>
-
-      <div className="chat-input-area">
-        <div className="input-wrapper">
-          <textarea
-            ref={inputRef}
-            value={input}
-            onChange={(e) => setInput(e.target.value)}
-            onKeyDown={handleKeyDown}
-            placeholder={t.placeholder}
-            rows={1}
-            className="chat-input"
-            disabled={loading}
-            autoFocus
-          />
-          {loading ? (
-            <button onClick={handleStop} className="stop-btn">
-              <svg
-                width="16"
-                height="16"
-                viewBox="0 0 24 24"
-                fill="currentColor"
-              >
-                <rect x="4" y="4" width="16" height="16" rx="2" />
-              </svg>
-            </button>
-          ) : (
+          <div className="header-right">
             <button
-              onClick={handleSend}
-              disabled={!input.trim()}
-              className="send-btn"
+              className={
+                "model-toggle " +
+                (model === "deepseek-v4-pro" ? "pro" : "flash")
+              }
+              onClick={() =>
+                setModel((p) =>
+                  p === "deepseek-v4-pro"
+                    ? "deepseek-v4-flash"
+                    : "deepseek-v4-pro",
+                )
+              }
             >
-              <svg
-                width="20"
-                height="20"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="2"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-              >
-                <line x1="12" y1="19" x2="12" y2="5" />
-                <polyline points="5 12 12 5 19 12" />
-              </svg>
+              {model === "deepseek-v4-pro" ? "🧠 Pro" : "⚡ Flash"}
             </button>
-          )}
-        </div>
-        <p className="input-hint">{t.hint}</p>
-      </div>
+            <button
+              className="header-btn"
+              onClick={() => setShowSettings(true)}
+            >
+              ⚙️
+            </button>
+          </div>
+        </header>
 
-      {showSettings && (
-        <div
-          className="settings-overlay"
-          onClick={() => setShowSettings(false)}
-        >
-          <div className="settings-panel" onClick={(e) => e.stopPropagation()}>
-            <h2>{t.settings}</h2>
-            <div className="setting-row">
-              <div>
-                <div className="setting-label">{t.theme}</div>
-                <div className="setting-desc">
-                  {theme === "dark" ? t.themeDark : t.themeLight}
+        <div className="chat-messages">
+          {error && (
+            <div className="message-row assistant">
+              <div className="message-avatar">⚠️</div>
+              <div className="message-bubble error-bubble">{error}</div>
+            </div>
+          )}
+          {messages.map((m, i) => (
+            <div key={i} className={"message-row " + m.role}>
+              <div className="message-avatar">
+                {m.role === "user" ? "👤" : "🤖"}
+              </div>
+              <div className="message-bubble">
+                <div className="message-content">{m.content}</div>
+              </div>
+            </div>
+          ))}
+          {loading && (
+            <div className="message-row assistant">
+              <div className="brain-loading">
+                <BrainAnimation theme={theme} />
+              </div>
+            </div>
+          )}
+          <div ref={chatEndRef} />
+        </div>
+
+        <div className="chat-input-area">
+          <div className="input-wrapper">
+            <textarea
+              ref={inputRef}
+              value={input}
+              onChange={(e) => setInput(e.target.value)}
+              onKeyDown={handleKeyDown}
+              placeholder={t.placeholder}
+              rows={1}
+              className="chat-input"
+              disabled={loading}
+              autoFocus
+            />
+            {loading ? (
+              <button onClick={handleStop} className="stop-btn">
+                <svg
+                  width="16"
+                  height="16"
+                  viewBox="0 0 24 24"
+                  fill="currentColor"
+                >
+                  <rect x="4" y="4" width="16" height="16" rx="2" />
+                </svg>
+              </button>
+            ) : (
+              <button
+                onClick={handleSend}
+                disabled={!input.trim()}
+                className="send-btn"
+              >
+                <svg
+                  width="20"
+                  height="20"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                >
+                  <line x1="12" y1="19" x2="12" y2="5" />
+                  <polyline points="5 12 12 5 19 12" />
+                </svg>
+              </button>
+            )}
+          </div>
+          <p className="input-hint">{t.hint}</p>
+        </div>
+
+        {showSettings && (
+          <div
+            className="settings-overlay"
+            onClick={() => setShowSettings(false)}
+          >
+            <div
+              className="settings-panel"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <h2>{t.settings}</h2>
+              <div className="setting-row">
+                <div>
+                  <div className="setting-label">{t.theme}</div>
+                  <div className="setting-desc">
+                    {theme === "dark" ? t.themeDark : t.themeLight}
+                  </div>
+                </div>
+                <button
+                  className="theme-toggle-btn"
+                  onClick={() =>
+                    setTheme((x) => (x === "dark" ? "light" : "dark"))
+                  }
+                >
+                  {theme === "dark" ? t.themeLight : t.themeDark}
+                </button>
+              </div>
+              <div className="setting-row">
+                <div>
+                  <div className="setting-label">{t.fontSize}</div>
+                </div>
+                <div style={{ display: "flex", alignItems: "center" }}>
+                  <input
+                    type="range"
+                    className="font-slider"
+                    min="12"
+                    max="20"
+                    step="1"
+                    value={fontSize}
+                    onChange={(e) => setFontSize(+e.target.value)}
+                  />
+                  <span className="font-value">{fontSize}px</span>
                 </div>
               </div>
+              <div className="setting-row">
+                <div>
+                  <div className="setting-label">{t.font}</div>
+                </div>
+                <select
+                  className="lang-select"
+                  value={fontFam}
+                  onChange={(e) => setFontFam(e.target.value as FontFam)}
+                >
+                  <option value="system">System</option>
+                  <option value="georgia">Georgia</option>
+                  <option value="courier">Courier</option>
+                  <option value="comic">Comic Sans</option>
+                </select>
+              </div>
+              <div className="setting-row">
+                <div>
+                  <div className="setting-label">{t.language}</div>
+                </div>
+                <select
+                  className="lang-select"
+                  value={lang}
+                  onChange={(e) => setLang(e.target.value as Lang)}
+                >
+                  <option value="ru">Русский</option>
+                  <option value="en">English</option>
+                </select>
+              </div>
               <button
-                className="theme-toggle-btn"
-                onClick={() =>
-                  setTheme((x) => (x === "dark" ? "light" : "dark"))
-                }
+                className="settings-close"
+                onClick={() => setShowSettings(false)}
               >
-                {theme === "dark" ? t.themeLight : t.themeDark}
+                {t.close}
               </button>
             </div>
-            <div className="setting-row">
-              <div>
-                <div className="setting-label">{t.fontSize}</div>
-              </div>
-              <div style={{ display: "flex", alignItems: "center" }}>
-                <input
-                  type="range"
-                  className="font-slider"
-                  min="12"
-                  max="20"
-                  step="1"
-                  value={fontSize}
-                  onChange={(e) => setFontSize(+e.target.value)}
-                />
-                <span className="font-value">{fontSize}px</span>
-              </div>
-            </div>
-            <div className="setting-row">
-              <div>
-                <div className="setting-label">{t.font}</div>
-              </div>
-              <select
-                className="lang-select"
-                value={fontFam}
-                onChange={(e) => setFontFam(e.target.value as FontFam)}
-              >
-                <option value="system">System</option>
-                <option value="georgia">Georgia</option>
-                <option value="courier">Courier</option>
-                <option value="comic">Comic Sans</option>
-              </select>
-            </div>
-            <div className="setting-row">
-              <div>
-                <div className="setting-label">{t.language}</div>
-              </div>
-              <select
-                className="lang-select"
-                value={lang}
-                onChange={(e) => setLang(e.target.value as Lang)}
-              >
-                <option value="ru">Русский</option>
-                <option value="en">English</option>
-              </select>
-            </div>
-            <button
-              className="settings-close"
-              onClick={() => setShowSettings(false)}
-            >
-              {t.close}
-            </button>
           </div>
-        </div>
-      )}
+        )}
+      </div>
     </div>
   );
 }
