@@ -223,7 +223,7 @@ function App() {
         {loading && (
           <div className="message-row assistant">
             <div className="brain-loading">
-              <BrainAnimation />
+              <BrainAnimation theme={theme} />
             </div>
           </div>
         )}
