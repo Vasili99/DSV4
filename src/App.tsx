@@ -116,6 +116,7 @@ function App() {
     () => loadSetting("sidebarOpen", "true") === "true",
   );
   const [isAtBottom, setIsAtBottom] = useState(true);
+  const [searchEnabled, setSearchEnabled] = useState(false);
   const activeMsgIdxRef = useRef(-1);
 
   const chatEndRef = useRef<HTMLDivElement>(null);
@@ -330,6 +331,7 @@ function App() {
           model,
           messages: msgsForApi!,
           stream: false,
+          search: searchEnabled,
         }),
         signal: ctrl.signal,
       });
@@ -393,6 +395,16 @@ function App() {
             <h1 className="header-title">{t.title}</h1>
           </div>
           <div className="header-right">
+            <button
+              className={"search-toggle" + (searchEnabled ? " active" : "")}
+              onClick={() => setSearchEnabled((p) => !p)}
+              title="Search internet"
+            >
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                <circle cx="11" cy="11" r="8" />
+                <line x1="21" y1="21" x2="16.65" y2="16.65" />
+              </svg>
+            </button>
             <button
               className={
                 "model-toggle " +

@@ -145,6 +145,30 @@ body {
     color: var(--accent);
     border-color: var(--accent);
 }
+.search-toggle {
+    width: 34px;
+    height: 34px;
+    border: 1px solid var(--border);
+    border-radius: 50%;
+    background: transparent;
+    color: var(--text-muted);
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    transition: all 0.2s;
+    flex-shrink: 0;
+}
+.search-toggle:hover {
+    border-color: var(--accent);
+    color: var(--accent);
+}
+.search-toggle.active {
+    background: rgba(52, 211, 153, 0.15);
+    color: #34d399;
+    border-color: rgba(52, 211, 153, 0.5);
+}
+
 .model-toggle {
     font-size: 12px;
     padding: 4px 10px;
