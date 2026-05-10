@@ -1,8 +1,8 @@
 {
   "$schema": "../node_modules/@tauri-apps/cli/config.schema.json",
-  "productName": "DeepSeek V4 Pro",
+  "productName": "DS.V4",
   "version": "0.1.0",
-  "identifier": "com.deepseek.v4pro",
+  "identifier": "com.dsv4.app",
   "build": {
     "frontendDist": "../dist",
     "devUrl": "http://localhost:5173",
@@ -13,7 +13,7 @@
     "withGlobalTauri": true,
     "windows": [
       {
-        "title": "DeepSeek V4 Pro",
+        "title": "DS.V4",
         "width": 900,
         "height": 680,
         "minWidth": 400,

@@ -1,0 +1,13 @@
+{
+  "agent.permissions.auto-approve": true,
+  "agent.permissions.allow": [
+    "read_file",
+    "edit_file",
+    "write_file",
+    "search",
+    "grep",
+    "list_directory",
+    "find_path"
+  ],
+  "agent.mode": "auto"
+}

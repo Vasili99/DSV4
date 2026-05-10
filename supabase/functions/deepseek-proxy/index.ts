@@ -4,7 +4,6 @@ const DEEPSEEK_API_KEY = Deno.env.get("DEEPSEEK_API_KEY")!;
 const DEEPSEEK_API_URL = "https://api.deepseek.com/chat/completions";
 
 Deno.serve(async (req: Request) => {
-  // CORS
   if (req.method === "OPTIONS") {
     return new Response(null, {
       headers: {
@@ -29,7 +28,7 @@ Deno.serve(async (req: Request) => {
         Authorization: `Bearer ${DEEPSEEK_API_KEY}`,
         "Content-Type": "application/json",
       },
-      body: JSON.stringify({ model, messages, stream: false }),
+      body: JSON.stringify({ model, messages, stream: stream ?? false }),
     });
 
     if (!response.ok) {

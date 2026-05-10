@@ -1,12 +1,7 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "enables the default permissions including events for streaming",
+  "description": "DS.V4 minimal permissions",
   "windows": ["main"],
-  "permissions": [
-    "core:default",
-    "core:event:default",
-    "core:event:allow-emit",
-    "core:event:allow-listen"
-  ]
+  "permissions": ["core:default"]
 }

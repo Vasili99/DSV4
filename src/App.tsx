@@ -1,19 +1,68 @@
 import { useState, useRef, useEffect, useCallback } from "react";
 import { invoke } from "@tauri-apps/api/core";
-import { listen } from "@tauri-apps/api/event";
 import "./App.css";
 
 const SUPABASE_FN =
   "https://ouhjeqgveakbtslhsfnd.supabase.co/functions/v1/deepseek-proxy";
 
+type Theme = "dark" | "light";
+type Lang = "ru" | "en";
+
+const T: Record<Lang, Record<string, string>> = {
+  ru: {
+    title: "DS.V4",
+    newChat: "+ Новый",
+    placeholder: "Напишите сообщение...",
+    hint: "DS.V4 • Ctrl+V вставить скриншот",
+    settings: "Настройки",
+    theme: "Тема",
+    themeDark: "🌙 Тёмная",
+    themeLight: "☀️ Светлая",
+    fontSize: "Размер шрифта",
+    language: "Язык",
+    close: "Закрыть",
+    stop: "Стоп",
+  },
+  en: {
+    title: "DS.V4",
+    newChat: "+ New",
+    placeholder: "Message DS.V4...",
+    hint: "DS.V4 • Ctrl+V to paste screenshot",
+    settings: "Settings",
+    theme: "Theme",
+    themeDark: "🌙 Dark",
+    themeLight: "☀️ Light",
+    fontSize: "Font size",
+    language: "Language",
+    close: "Close",
+    stop: "Stop",
+  },
+};
+
 interface Message {
   role: "user" | "assistant";
   content: string;
+  images?: string[];
 }
 
-interface StreamChunk {
-  content: string;
-  done: boolean;
+function loadSetting<T>(key: string, fallback: T): T {
+  try {
+    const v = localStorage.getItem("dsv4_" + key);
+    return v !== null ? JSON.parse(v) : fallback;
+  } catch {
+    return fallback;
+  }
+}
+function saveSetting(key: string, value: unknown) {
+  localStorage.setItem("dsv4_" + key, JSON.stringify(value));
+}
+
+function blobToBase64(blob: Blob): Promise<string> {
+  return new Promise((r) => {
+    const fr = new FileReader();
+    fr.onloadend = () => r(fr.result as string);
+    fr.readAsDataURL(blob);
+  });
 }
 
 function App() {
@@ -21,228 +70,180 @@ function App() {
   const [input, setInput] = useState("");
   const [loading, setLoading] = useState(false);
   const [streaming, setStreaming] = useState("");
-  const [useStreaming, setUseStreaming] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [useDirectFetch, setUseDirectFetch] = useState(false);
   const [model, setModel] = useState<"deepseek-v4-pro" | "deepseek-v4-flash">(
     "deepseek-v4-pro",
   );
+  const [theme, setTheme] = useState<Theme>(() => loadSetting("theme", "dark"));
+  const [lang, setLang] = useState<Lang>(() => loadSetting("lang", "ru"));
+  const [fontSize, setFontSize] = useState<number>(() =>
+    loadSetting("fontSize", 15),
+  );
+  const [showSettings, setShowSettings] = useState(false);
+  const [pastedImages, setPastedImages] = useState<string[]>([]);
+
   const chatEndRef = useRef<HTMLDivElement>(null);
+  const inputRef = useRef<HTMLTextAreaElement>(null);
+  const fileInputRef = useRef<HTMLInputElement>(null);
   const unlistenRef = useRef<(() => void) | null>(null);
   const streamContentRef = useRef<string>("");
   const abortRef = useRef<AbortController | null>(null);
+  const t = T[lang];
+
+  useEffect(() => {
+    document.documentElement.setAttribute("data-theme", theme);
+    document.documentElement.style.setProperty("--font-size", fontSize + "px");
+    saveSetting("theme", theme);
+    saveSetting("fontSize", fontSize);
+    saveSetting("lang", lang);
+  }, [theme, fontSize, lang]);
 
   useEffect(() => {
     chatEndRef.current?.scrollIntoView({ behavior: "smooth" });
   }, [messages, streaming]);
 
   useEffect(() => {
-    return () => {
+    const el = inputRef.current;
+    if (!el) return;
+    el.style.height = "auto";
+    const lh = parseFloat(getComputedStyle(el).lineHeight) || 24;
+    el.style.height = Math.min(el.scrollHeight, lh * 4) + "px";
+  }, [input]);
+
+  useEffect(
+    () => () => {
       if (unlistenRef.current) unlistenRef.current();
       if (abortRef.current) abortRef.current.abort();
-    };
-  }, []);
+    },
+    [],
+  );
 
-  const handleStreamChunk = useCallback((event: { payload: StreamChunk }) => {
-    const { content, done } = event.payload;
-    if (done) {
-      const finalContent = streamContentRef.current;
-      setMessages((prev) => [
-        ...prev,
-        { role: "assistant", content: finalContent },
-      ]);
-      setStreaming("");
-      streamContentRef.current = "";
-      setLoading(false);
-      if (unlistenRef.current) {
-        unlistenRef.current();
-        unlistenRef.current = null;
+  const handlePaste = useCallback(async (e: React.ClipboardEvent) => {
+    const items = e.clipboardData?.items;
+    if (!items) return;
+    for (let i = 0; i < items.length; i++) {
+      if (items[i].type.startsWith("image/")) {
+        e.preventDefault();
+        const blob = items[i].getAsFile();
+        if (blob) {
+          const b64 = await blobToBase64(blob);
+          setPastedImages((p) => [...p, b64]);
+        }
+        return;
       }
-    } else {
-      streamContentRef.current += content;
-      setStreaming(streamContentRef.current);
     }
   }, []);
 
-  const handleStreamError = useCallback((event: { payload: string }) => {
-    setError(event.payload);
-    setStreaming("");
-    streamContentRef.current = "";
-    setLoading(false);
+  const handleFilePick = useCallback(
+    async (e: React.ChangeEvent<HTMLInputElement>) => {
+      const files = e.target.files;
+      if (!files) return;
+      for (let i = 0; i < files.length; i++) {
+        const b64 = await blobToBase64(files[i]);
+        setPastedImages((p) => [...p, b64]);
+      }
+      if (fileInputRef.current) fileInputRef.current.value = "";
+    },
+    [],
+  );
+
+  const removeImage = (idx: number) =>
+    setPastedImages((p) => p.filter((_, i) => i !== idx));
+
+  const handleStop = useCallback(() => {
+    if (abortRef.current) abortRef.current.abort();
     if (unlistenRef.current) {
       unlistenRef.current();
       unlistenRef.current = null;
     }
+    setLoading(false);
+    setStreaming("");
   }, []);
 
+
+
   const callSupabase = useCallback(
-    async (msgs: Message[], stream: boolean, mdl: string) => {
-      const controller = new AbortController();
-      abortRef.current = controller;
-
-      const body = JSON.stringify({
-        model: mdl,
-        messages: msgs.map((m) => ({ role: m.role, content: m.content })),
-        stream,
-      });
-
+    async (
+      msgs: { role: string; content: string }[],
+      stream: boolean,
+      mdl: string,
+    ) => {
+      const ctrl = new AbortController();
+      abortRef.current = ctrl;
       try {
         const res = await fetch(SUPABASE_FN, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body,
-          signal: controller.signal,
+          body: JSON.stringify({ model: mdl, messages: msgs, stream }),
+          signal: ctrl.signal,
         });
-
         if (!res.ok) {
-          const errText = await res.text();
-          throw new Error(`Error ${res.status}: ${errText}`);
+          const t = await res.text();
+          throw new Error(t);
         }
-
-        if (!stream) {
-          const data = await res.json();
-          const content = data.choices?.[0]?.message?.content || "No response";
-          setMessages((prev) => [...prev, { role: "assistant", content }]);
-          setLoading(false);
-        } else {
-          const reader = res.body?.getReader();
-          if (!reader) throw new Error("No response body");
-
-          const decoder = new TextDecoder();
-          let buffer = "";
-
-          while (true) {
-            const { done, value } = await reader.read();
-            if (done) break;
-            buffer += decoder.decode(value, { stream: true });
-
-            while (true) {
-              const nl = buffer.indexOf("\n");
-              if (nl === -1) break;
-              const line = buffer.slice(0, nl).trim();
-              buffer = buffer.slice(nl + 1);
-
-              if (!line || line.startsWith(":")) continue;
-              if (line === "data: [DONE]") {
-                const fc = streamContentRef.current;
-                setMessages((prev) => [
-                  ...prev,
-                  { role: "assistant", content: fc },
-                ]);
-                setStreaming("");
-                streamContentRef.current = "";
-                setLoading(false);
-                abortRef.current = null;
-                return;
-              }
-              if (line.startsWith("data: ")) {
-                try {
-                  const json = JSON.parse(line.slice(6));
-                  const delta = json.choices?.[0]?.delta?.content;
-                  if (delta) {
-                    streamContentRef.current += delta;
-                    setStreaming(streamContentRef.current);
-                  }
-                } catch {
-                  /* skip */
-                }
-              }
-            }
-          }
-          const fc = streamContentRef.current;
-          setMessages((prev) => [...prev, { role: "assistant", content: fc }]);
-          setStreaming("");
-          streamContentRef.current = "";
-          setLoading(false);
-          abortRef.current = null;
-        }
-      } catch (err: any) {
-        if (err.name === "AbortError") return;
-        setError(err.message || String(err));
-        setLoading(false);
+        const d = await res.json();
+        setMessages((p) => [
+          ...p,
+          {
+            role: "assistant",
+            content: d.choices?.[0]?.message?.content || "",
+          },
+        ]);
+      } catch (e: any) {
+        if (e.name !== "AbortError") setError(e.message || String(e));
       }
+      setLoading(false);
     },
     [],
   );
 
   const handleSend = useCallback(async () => {
-    if (!input.trim() || loading) return;
+    const hasText = input.trim().length > 0,
+      hasImgs = pastedImages.length > 0;
+    if ((!hasText && !hasImgs) || loading) return;
 
-    const userMessage: Message = { role: "user", content: input.trim() };
-    const newMessages = [...messages, userMessage];
-    setMessages(newMessages);
+    let txt = input.trim();
+    if (hasImgs) {
+      const imgs = pastedImages.map((img) => "[image:" + img + "]").join("");
+      txt = txt ? txt + " " + imgs : imgs;
+    }
+    const um: Message = {
+      role: "user",
+      content: txt,
+      images: hasImgs ? [...pastedImages] : undefined,
+    };
+    const nm = [...messages, um];
+    setMessages(nm);
     setInput("");
     setLoading(true);
     setStreaming("");
     setError(null);
+    setPastedImages([]);
     streamContentRef.current = "";
 
-    // Try Tauri IPC first, fall back to Supabase
+    const apiMsgs = nm.map((m) => ({ role: m.role, content: m.content }));
+
     if (!useDirectFetch) {
-      const payload = {
-        request: {
-          messages: newMessages.map((m) => ({
-            role: m.role,
-            content: m.content,
-          })),
-          model: model,
-        },
-      };
-
-      if (useStreaming) {
-        try {
-          const unlistenChunk = await listen<StreamChunk>(
-            "stream-chunk",
-            handleStreamChunk,
-          );
-          const unlistenError = await listen<string>(
-            "stream-error",
-            handleStreamError,
-          );
-          unlistenRef.current = () => {
-            unlistenChunk();
-            unlistenError();
-          };
-
-          invoke("chat_completion_stream", payload).catch((err) => {
-            console.error("Tauri failed, using Supabase:", err);
-            if (unlistenRef.current) {
-              unlistenRef.current();
-              unlistenRef.current = null;
-            }
-            setUseDirectFetch(true);
-            callSupabase(newMessages, true, model);
-          });
-          return;
-        } catch (err) {
-          console.error("Tauri listen failed, using Supabase:", err);
-        }
-      } else {
-        try {
-          const response = await invoke<string>("chat_completion", payload);
-          setMessages((prev) => [
-            ...prev,
-            { role: "assistant", content: response },
-          ]);
-          setLoading(false);
-          return;
-        } catch (err) {
-          console.error("Tauri invoke failed, using Supabase:", err);
-        }
+      const p = { request: { messages: apiMsgs, model } };
+      try {
+        const r = await invoke<string>("chat_completion", p);
+        setMessages((p) => [...p, { role: "assistant", content: r }]);
+        setLoading(false);
+        return;
+      } catch (e) {
+        console.error("Tauri failed:", e);
+        setUseDirectFetch(true);
       }
-      setUseDirectFetch(true);
     }
-
-    await callSupabase(newMessages, useStreaming, model);
+    await callSupabase(apiMsgs, false, model);
   }, [
     input,
     loading,
     messages,
-    useStreaming,
+    pastedImages,
     useDirectFetch,
     model,
-    handleStreamChunk,
-    handleStreamError,
     callSupabase,
   ]);
 
@@ -262,50 +263,46 @@ function App() {
     setStreaming("");
     setError(null);
     setLoading(false);
+    setPastedImages([]);
     streamContentRef.current = "";
   }, []);
-
-  const toggleModel = () => {
-    setModel((prev) =>
-      prev === "deepseek-v4-pro" ? "deepseek-v4-flash" : "deepseek-v4-pro",
-    );
-  };
 
   return (
     <div className="app-container">
       <header className="chat-header">
         <div className="header-left">
-          <h1 className="header-title">DeepSeek V4 Pro</h1>
+          <h1 className="header-title">{t.title}</h1>
         </div>
         <div className="header-right">
           <button className="header-btn" onClick={handleNewChat}>
-            + New
+            {t.newChat}
           </button>
           <button
-            className={`model-toggle ${model === "deepseek-v4-pro" ? "pro" : "flash"}`}
-            onClick={toggleModel}
+            className={
+              "model-toggle " + (model === "deepseek-v4-pro" ? "pro" : "flash")
+            }
+            onClick={() =>
+              setModel((p) =>
+                p === "deepseek-v4-pro"
+                  ? "deepseek-v4-flash"
+                  : "deepseek-v4-pro",
+              )
+            }
           >
             {model === "deepseek-v4-pro" ? "🧠 Pro" : "⚡ Flash"}
           </button>
           <button
-            className={`stream-toggle ${useStreaming ? "active" : ""}`}
-            onClick={() => setUseStreaming(!useStreaming)}
+            className="header-btn"
+            onClick={() => setShowSettings(true)}
+            title={t.settings}
           >
-            {useStreaming ? "⚡ Stream" : "📦 Batch"}
+            ⚙️
           </button>
           {useDirectFetch && <span className="api-badge">☁️ Supabase</span>}
         </div>
       </header>
 
       <div className="chat-messages">
-        {messages.length === 0 && !loading && !error && (
-          <div className="empty-chat">
-            <div className="empty-icon">🤖</div>
-            <h2>DeepSeek V4 Pro</h2>
-            <p>Ready. Type a message to start.</p>
-          </div>
-        )}
-
         {error && (
           <div className="message-row assistant">
             <div className="message-avatar">⚠️</div>
@@ -314,18 +311,23 @@ function App() {
             </div>
           </div>
         )}
-
-        {messages.map((msg, idx) => (
-          <div key={idx} className={`message-row ${msg.role}`}>
+        {messages.map((m, i) => (
+          <div key={i} className={"message-row " + m.role}>
             <div className="message-avatar">
-              {msg.role === "user" ? "👤" : "🤖"}
+              {m.role === "user" ? "👤" : "🤖"}
             </div>
             <div className="message-bubble">
-              <div className="message-content">{msg.content}</div>
+              {m.images && m.images.length > 0 && (
+                <div className="msg-images">
+                  {m.images.map((img, j) => (
+                    <img key={j} src={img} alt="" className="msg-img" />
+                  ))}
+                </div>
+              )}
+              {m.content && <div className="message-content">{m.content}</div>}
             </div>
           </div>
         ))}
-
         {loading && streaming && (
           <div className="message-row assistant">
             <div className="message-avatar">🤖</div>
@@ -335,53 +337,162 @@ function App() {
             </div>
           </div>
         )}
-
         {loading && !streaming && (
           <div className="message-row assistant">
-            <div className="message-avatar">🤖</div>
-            <div className="message-bubble thinking">
-              <span className="dot-pulse" />
+            <div className="brain-loading">
+              <canvas
+                id="brainCanvas"
+                style={{
+                  width: 200,
+                  height: 150,
+                  display: "block",
+                  margin: "0 auto",
+                }}
+              />
             </div>
           </div>
         )}
-
         <div ref={chatEndRef} />
       </div>
 
       <div className="chat-input-area">
-        <div className="input-wrapper">
+        {pastedImages.length > 0 && (
+          <div className="img-previews">
+            {pastedImages.map((img, i) => (
+              <div key={i} className="img-preview-wrap">
+                <img src={img} alt="" className="img-preview" />
+                <button className="img-remove" onClick={() => removeImage(i)}>
+                  ✕
+                </button>
+              </div>
+            ))}
+          </div>
+        )}
+        <div className="input-wrapper" onPaste={handlePaste}>
           <textarea
+            ref={inputRef}
             value={input}
             onChange={(e) => setInput(e.target.value)}
             onKeyDown={handleKeyDown}
-            placeholder="Message DeepSeek..."
+            placeholder={t.placeholder}
             rows={1}
             className="chat-input"
             disabled={loading}
             autoFocus
           />
+          <input
+            type="file"
+            ref={fileInputRef}
+            onChange={handleFilePick}
+            accept="image/*"
+            multiple
+            style={{ display: "none" }}
+          />
           <button
-            onClick={handleSend}
-            disabled={loading || !input.trim()}
-            className="send-btn"
+            className="header-btn attach-btn"
+            onClick={() => fileInputRef.current?.click()}
+            title="Прикрепить"
           >
-            <svg
-              width="20"
-              height="20"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="2"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-            >
-              <line x1="12" y1="19" x2="12" y2="5" />
-              <polyline points="5 12 12 5 19 12" />
-            </svg>
+            📎
           </button>
+          {loading ? (
+            <button onClick={handleStop} className="stop-btn" title={t.stop}>
+              <svg
+                width="16"
+                height="16"
+                viewBox="0 0 24 24"
+                fill="currentColor"
+              >
+                <rect x="4" y="4" width="16" height="16" rx="2" />
+              </svg>
+            </button>
+          ) : (
+            <button
+              onClick={handleSend}
+              disabled={!input.trim() && pastedImages.length === 0}
+              className="send-btn"
+            >
+              <svg
+                width="20"
+                height="20"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              >
+                <line x1="12" y1="19" x2="12" y2="5" />
+                <polyline points="5 12 12 5 19 12" />
+              </svg>
+            </button>
+          )}
         </div>
-        <p className="input-hint">DeepSeek V4 Pro • Powered by Supabase</p>
+        <p className="input-hint">{t.hint}</p>
       </div>
+
+      {showSettings && (
+        <div
+          className="settings-overlay"
+          onClick={() => setShowSettings(false)}
+        >
+          <div className="settings-panel" onClick={(e) => e.stopPropagation()}>
+            <h2>{t.settings}</h2>
+            <div className="setting-row">
+              <div>
+                <div className="setting-label">{t.theme}</div>
+                <div className="setting-desc">
+                  {theme === "dark" ? t.themeDark : t.themeLight}
+                </div>
+              </div>
+              <button
+                className="theme-toggle-btn"
+                onClick={() =>
+                  setTheme((x) => (x === "dark" ? "light" : "dark"))
+                }
+              >
+                {theme === "dark" ? t.themeLight : t.themeDark}
+              </button>
+            </div>
+            <div className="setting-row">
+              <div>
+                <div className="setting-label">{t.fontSize}</div>
+              </div>
+              <div style={{ display: "flex", alignItems: "center" }}>
+                <input
+                  type="range"
+                  className="font-slider"
+                  min="12"
+                  max="20"
+                  step="1"
+                  value={fontSize}
+                  onChange={(e) => setFontSize(+e.target.value)}
+                />
+                <span className="font-value">{fontSize}px</span>
+              </div>
+            </div>
+            <div className="setting-row">
+              <div>
+                <div className="setting-label">{t.language}</div>
+              </div>
+              <select
+                className="lang-select"
+                value={lang}
+                onChange={(e) => setLang(e.target.value as Lang)}
+              >
+                <option value="ru">Русский</option>
+                <option value="en">English</option>
+              </select>
+            </div>
+            <button
+              className="settings-close"
+              onClick={() => setShowSettings(false)}
+            >
+              {t.close}
+            </button>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
