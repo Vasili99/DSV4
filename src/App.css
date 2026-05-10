@@ -55,8 +55,7 @@ body,
     overflow: hidden;
 }
 body {
-    font-family:
-        -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    font-family: var(--font-fam, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif);
     background: var(--bg-primary);
     color: var(--text-primary);
     font-size: var(--font-size);
@@ -343,7 +342,7 @@ body {
     font-family: inherit;
     resize: none;
     outline: none;
-    max-height: 6em;
+    max-height: none;
     line-height: 1.5;
     padding: 4px 0;
     overflow-y: auto;

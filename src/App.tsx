@@ -7,6 +7,14 @@ const SUPABASE_FN =
 
 type Theme = "dark" | "light";
 type Lang = "ru" | "en";
+type FontFam = "system" | "georgia" | "courier" | "comic";
+
+const FONTS: Record<FontFam, string> = {
+  system: "-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif",
+  georgia: "Georgia, 'Times New Roman', serif",
+  courier: "'Courier New', 'Fira Code', monospace",
+  comic: "'Comic Sans MS', 'Segoe Print', cursive",
+};
 
 const T: Record<Lang, Record<string, string>> = {
   ru: {
@@ -19,6 +27,7 @@ const T: Record<Lang, Record<string, string>> = {
     themeDark: "🌙 Тёмная",
     themeLight: "☀️ Светлая",
     fontSize: "Размер шрифта",
+    font: "Шрифт",
     language: "Язык",
     close: "Закрыть",
     stop: "Стоп",
@@ -33,6 +42,7 @@ const T: Record<Lang, Record<string, string>> = {
     themeDark: "🌙 Dark",
     themeLight: "☀️ Light",
     fontSize: "Font size",
+    font: "Font",
     language: "Language",
     close: "Close",
     stop: "Stop",
@@ -67,6 +77,9 @@ function App() {
   const [theme, setTheme] = useState<Theme>(() => loadSetting("theme", "dark"));
   const [lang, setLang] = useState<Lang>(() => loadSetting("lang", "ru"));
   const [fontSize, setFontSize] = useState(() => loadSetting("fontSize", 15));
+  const [fontFam, setFontFam] = useState<FontFam>(() =>
+    loadSetting("fontFam", "system"),
+  );
   const [showSettings, setShowSettings] = useState(false);
 
   const chatEndRef = useRef<HTMLDivElement>(null);
@@ -77,10 +90,12 @@ function App() {
   useEffect(() => {
     document.documentElement.setAttribute("data-theme", theme);
     document.documentElement.style.setProperty("--font-size", fontSize + "px");
+    document.documentElement.style.setProperty("--font-fam", FONTS[fontFam]);
     saveSetting("theme", theme);
     saveSetting("fontSize", fontSize);
     saveSetting("lang", lang);
-  }, [theme, fontSize, lang]);
+    saveSetting("fontFam", fontFam);
+  }, [theme, fontSize, lang, fontFam]);
 
   useEffect(() => {
     chatEndRef.current?.scrollIntoView({ behavior: "smooth" });
@@ -93,7 +108,7 @@ function App() {
     el.style.height =
       Math.min(
         el.scrollHeight,
-        (parseFloat(getComputedStyle(el).lineHeight) || 24) * 4,
+        (parseFloat(getComputedStyle(el).lineHeight) || 24) * 13,
       ) + "px";
   }, [input]);
 
@@ -112,7 +127,6 @@ function App() {
     setInput("");
     setLoading(true);
     setError(null);
-
     try {
       const ctrl = new AbortController();
       abortRef.current = ctrl;
@@ -154,7 +168,6 @@ function App() {
     setError(null);
     setLoading(false);
   }, []);
-
   const handleStop = useCallback(() => {
     abortRef.current?.abort();
     setLoading(false);
@@ -305,6 +318,21 @@ function App() {
                 />
                 <span className="font-value">{fontSize}px</span>
               </div>
+            </div>
+            <div className="setting-row">
+              <div>
+                <div className="setting-label">{t.font}</div>
+              </div>
+              <select
+                className="lang-select"
+                value={fontFam}
+                onChange={(e) => setFontFam(e.target.value as FontFam)}
+              >
+                <option value="system">System</option>
+                <option value="georgia">Georgia</option>
+                <option value="courier">Courier</option>
+                <option value="comic">Comic Sans</option>
+              </select>
             </div>
             <div className="setting-row">
               <div>
