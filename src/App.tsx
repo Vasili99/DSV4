@@ -190,34 +190,9 @@ function App() {
     saveSetting("fontFam", fontFam);
   }, [theme, fontSize, lang, fontFam]);
 
-  useEffect(() => {
-    if (isAtBottom) {
-      scrollToBottom(false);
-    }
-  }, [messages]);
 
-  // Prevent browser from scrolling header away when keyboard opens
-  useEffect(() => {
-    const onFocus = () => {
-      // Keep scroll at 0 so header stays visible
-      document.documentElement.scrollTop = 0;
-      document.body.scrollTop = 0;
-    };
-    const el = inputRef.current;
-    el?.addEventListener('focus', onFocus);
-    return () => el?.removeEventListener('focus', onFocus);
-  }, []);
 
-  useEffect(() => {
-    const el = inputRef.current;
-    if (!el) return;
-    el.style.height = "auto";
-    el.style.height =
-      Math.min(
-        el.scrollHeight,
-        (parseFloat(getComputedStyle(el).lineHeight) || 24) * 13,
-      ) + "px";
-  }, [input]);
+  // Textarea auto-resize removed to prevent layout shift on Android
 
   useEffect(
     () => () => {

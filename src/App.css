@@ -73,10 +73,10 @@ body {
 
 /* Layout */
 .app-container {
-    display: flex;
-    height: 100vh;
     height: 100dvh;
-    max-width: 100%;
+    width: 100%;
+    display: flex;
+    flex-direction: column;
     overflow: hidden;
     padding-top: var(--safe-top);
     padding-bottom: var(--safe-bottom);
@@ -84,8 +84,7 @@ body {
 }
 .main-area {
     flex: 1;
-    display: flex;
-    flex-direction: column;
+    position: relative;
     min-width: 0;
     max-width: 100%;
     overflow: hidden;
@@ -93,16 +92,19 @@ body {
 
 /* Header */
 .chat-header {
+    position: absolute;
+    top: 0;
+    left: 0;
+    right: 0;
+    z-index: 10;
     display: flex;
     align-items: center;
     justify-content: space-between;
     padding: 12px 12px;
     border-bottom: 1px solid var(--border);
     background: var(--bg-secondary);
-    flex-shrink: 0;
     gap: 6px;
     min-width: 0;
-    overflow: hidden;
 }
 .header-title {
     font-size: 16px;
@@ -309,6 +311,7 @@ body {
     flex: 1;
     overflow-y: auto;
     overflow-x: hidden;
+    -webkit-overflow-scrolling: touch;
     padding: 20px 15px;
     display: flex;
     flex-direction: column;
@@ -535,11 +538,14 @@ body {
 
 /* Input */
 .chat-input-area {
+    position: absolute;
+    bottom: 0;
+    left: 0;
+    right: 0;
+    z-index: 10;
     padding: 12px 12px;
-    padding-bottom: max(calc(12px + env(safe-area-inset-bottom, 0px)), 32px);
     border-top: 1px solid var(--border);
     background: var(--bg-secondary);
-    flex-shrink: 0;
     min-width: 0;
     max-width: 100%;
 }
@@ -565,9 +571,10 @@ body {
     font-family: inherit;
     resize: none;
     outline: none;
-    max-height: none;
     line-height: 1.5;
-    padding: 4px 0;
+    padding: 8px 0;
+    min-height: 24px;
+    max-height: 120px;
     overflow-y: auto;
 }
 .chat-input::placeholder {
@@ -721,9 +728,11 @@ body {
 }
 
 .chat-messages-wrapper {
-    position: relative;
-    flex: 1;
-    min-height: 0;
+    position: absolute;
+    top: 56px;
+    bottom: 72px;
+    left: 0;
+    right: 0;
     display: flex;
     flex-direction: column;
 }
